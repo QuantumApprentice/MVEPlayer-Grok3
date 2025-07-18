@@ -2,6 +2,7 @@
 #include <stdexcept>
 #include <cstring>
 #include <iostream>
+#include <iomanip>
 
 MVEVideoChunkDecoder::MVEVideoChunkDecoder(uint16_t width, uint16_t height)
     : current_frame{std::vector<uint8_t>(width * height), width, height},
@@ -24,7 +25,7 @@ MVEVideoChunkDecoder::Output MVEVideoChunkDecoder::decode(const std::vector<uint
         uint16_t opcode_len = read_word(chunk_data, offset);
         uint8_t opcode_type = chunk_data[offset + 2];
         uint8_t opcode_version = chunk_data[offset + 3];
-        offset += 4;
+        std::cerr << "Processing opcode 0x" << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(opcode_type) << ", version " << static_cast<int>(opcode_version) << ", length " << std::dec << opcode_len << " at offset " << offset << std::endl;
 
         if (offset + opcode_len > chunk_data.size()) {
             throw std::runtime_error("Opcode data exceeds chunk size at offset " + std::to_string(offset) + ", opcode type 0x" + std::to_string(opcode_type));
@@ -53,7 +54,6 @@ MVEVideoChunkDecoder::Output MVEVideoChunkDecoder::decode(const std::vector<uint
                 handle_opcode_11(chunk_data, offset, opcode_len);
                 break;
             case 0x13: // Unknown
-                // Skip 0x84 bytes (log for debugging)
                 std::cerr << "Skipping unknown opcode 0x13, length " << opcode_len << std::endl;
                 break;
             default:

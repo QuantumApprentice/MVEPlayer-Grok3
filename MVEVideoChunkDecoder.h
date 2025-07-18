@@ -1,7 +1,7 @@
 #ifndef MVE_VIDEO_CHUNK_DECODER_H
     #define MVE_VIDEO_CHUNK_DECODER_H
     
-    #include <cstddef> // Added for size_t
+    #include <cstddef>
     #include <cstdint>
     #include <vector>
     #include <array>
@@ -61,7 +61,7 @@
     
         uint16_t read_word(const std::vector<uint8_t>& data, size_t offset);
         void handle_opcode_02(const std::vector<uint8_t>& data, size_t offset, uint16_t len, Output& output);
-        void handle_opcode_07(const std::vector<uint8_t>& data, size_t offset, uint16_t len, Output& output);
+        void handle_opcode_07(const std::vector<uint8_t>& data, size_t offset, uint16_t len, uint8_t version, Output& output);
         void handle_opcode_08(const std::vector<uint8_t>& data, size_t offset, uint16_t len, Output& output);
         void handle_opcode_09(const std::vector<uint8_t>& data, size_t offset, uint16_t len, Output& output);
         void handle_opcode_0F(const std::vector<uint8_t>& data, size_t offset, uint16_t len);

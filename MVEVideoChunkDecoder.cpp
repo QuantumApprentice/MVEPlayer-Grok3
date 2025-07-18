@@ -245,7 +245,7 @@ void MVEVideoChunkDecoder::decode_block(uint16_t x, uint16_t y, uint8_t encoding
                 std::cerr << "Warning: Invalid data offset for encoding 0xc, expected 16, available " << (data.size() - data_idx) << ", stopping" << std::endl;
                 return;
             }
-            физирав_block(x, y, data, data_idx, 16, 2, 2);
+            copy_raw_block(x, y, data, data_idx, 16, 2, 2);
             data_idx += 16;
             break;
         case 0xd: // Raw 4x4 blocks

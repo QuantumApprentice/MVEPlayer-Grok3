@@ -9,6 +9,7 @@ add_executable(${EXE_NAME})
 target_sources(
     ${EXE_NAME} PRIVATE
     main.cpp
+    MVEVideoChunkDecoder.cpp
 )
 
 # target_link_libraries(

@@ -8,79 +8,116 @@
 // Function to read a word (16-bit, little-endian)
 uint16_t read_word(const std::vector<uint8_t>& data, size_t offset) {
     if (offset + 1 >= data.size()) {
-        throw std::runtime_error("Invalid offset for reading word");
+        throw std::runtime_error("Invalid offset for reading word at offset " + std::to_string(offset));
     }
     return static_cast<uint16_t>(data[offset]) | (static_cast<uint16_t>(data[offset + 1]) << 8);
 }
 
-// Function to validate MVE header and extract dimensions (simplified)
+// Function to validate MVE header and extract dimensions
 bool read_mve_header(std::ifstream& file, uint16_t& width, uint16_t& height) {
-    // Read header (20 bytes + 6 bytes)
+    // Read header (20 bytes)
     char header[20];
     file.read(header, 20);
-    if (file.gcount() != 20 || std::string(header, 20) != "Interplay MVE File\x1A\0") {
+    if (file.gcount() != 20) {
+        std::cerr << "Error: Failed to read 20-byte header, got " << file.gcount() << " bytes" << std::endl;
         return false;
     }
-    std::vector<uint8_t> params(6);
-    file.read(reinterpret_cast<char*>(params.data()), 6);
-    if (file.gcount() != 6 || params[0] != 0x1A || params[1] != 0x00 || params[2] != 0x01 || params[3] != 0x00 ||
-        params[4] != 0x33 || params[5] != 0x11) {
+    if (std::string(header, 20) != "Interplay MVE File\x1A\0") {
+        std::cerr << "Error: Invalid header, expected 'Interplay MVE File\\x1A\\0'" << std::endl;
         return false;
     }
 
-    // Assume next chunk is video init (type 0x0002) with opcode 0x05
-    while (file) {
+    // Read 6-byte parameters (relaxed check)
+    std::vector<uint8_t> params(6);
+    file.read(reinterpret_cast<char*>(params.data()), 6);
+    if (file.gcount() != 6) {
+        std::cerr << "Error: Failed to read 6-byte parameters, got " << file.gcount() << " bytes" << std::endl;
+        return false;
+    }
+    // Log parameters for debugging
+    std::cerr << "Header parameters: ";
+    for (uint8_t byte : params) {
+        std::cerr << std::hex << static_cast<int>(byte) << " ";
+    }
+    std::cerr << std::dec << std::endl;
+
+    // Process chunks until video init chunk (type 0x0002) is found
+    while (file && !file.eof()) {
         std::vector<uint8_t> chunk_header(4);
         file.read(reinterpret_cast<char*>(chunk_header.data()), 4);
-        if (file.gcount() != 4) break;
+        if (file.gcount() != 4) {
+            if (file.eof()) {
+                std::cerr << "Error: Reached EOF while reading chunk header" << std::endl;
+            } else {
+                std::cerr << "Error: Failed to read 4-byte chunk header, got " << file.gcount() << " bytes" << std::endl;
+            }
+            return false;
+        }
+
         uint16_t chunk_len = read_word(chunk_header, 0);
         uint16_t chunk_type = read_word(chunk_header, 2);
+        std::cerr << "Found chunk type 0x" << std::hex << chunk_type << ", length " << std::dec << chunk_len << std::endl;
+
         if (chunk_type == 0x0002) {
             std::vector<uint8_t> chunk_data(chunk_len);
             file.read(reinterpret_cast<char*>(chunk_data.data()), chunk_len);
-            if (file.gcount() != chunk_len) break;
+            if (file.gcount() != chunk_len) {
+                std::cerr << "Error: Failed to read chunk data, expected " << chunk_len << ", got " << file.gcount() << " bytes" << std::endl;
+                return false;
+            }
+
             // Look for opcode 0x05 (Initialize Video Buffer)
             size_t offset = 0;
             while (offset + 4 <= chunk_data.size()) {
                 uint16_t opcode_len = read_word(chunk_data, offset);
                 uint8_t opcode_type = chunk_data[offset + 2];
                 uint8_t opcode_version = chunk_data[offset + 3];
+                std::cerr << "Opcode 0x" << std::hex << static_cast<int>(opcode_type) << ", version " << static_cast<int>(opcode_version) << ", length " << std::dec << opcode_len << std::endl;
+
                 if (opcode_type == 0x05 && opcode_version <= 2 && offset + 4 + 4 <= chunk_data.size()) {
                     width = read_word(chunk_data, offset + 4);
                     height = read_word(chunk_data, offset + 6);
+                    std::cerr << "Video dimensions: " << width << "x" << height << std::endl;
                     return true;
                 }
                 offset += 4 + opcode_len;
             }
+            std::cerr << "Error: No opcode 0x05 found in video init chunk" << std::endl;
+            return false;
         } else {
-            file.seekg(chunk_len, std::ios::cur); // Skip non-video-init chunk
+            // Skip non-video-init chunk
+            file.seekg(chunk_len, std::ios::cur);
+            if (file.fail()) {
+                std::cerr << "Error: Failed to seek past chunk of length " << chunk_len << std::endl;
+                return false;
+            }
         }
     }
+    std::cerr << "Error: No video init chunk (type 0x0002) found" << std::endl;
     return false;
 }
 
 int main(int argc, char* argv[]) {
     if (argc != 2) {
         std::cerr << "Usage: " << argv[0] << " <mve_file>" << std::endl;
-        // Use hardcoded test chunk if no file provided
         std::cout << "No file provided, using test chunk" << std::endl;
 
         // Hardcoded test chunk (type 0x0003) for a 16x16 frame
-        // Contains opcode 0x0F (decoding map) and 0x11 (video data, encoding 0x0e - solid block)
+        // Contains opcode 0x0F (decoding map) and 0x11 (video data, encoding 0x0e)
         std::vector<uint8_t> test_chunk = {
-            // Chunk header: length=20, type=0x0003
-            0x14, 0x00, 0x03, 0x00,
+            // Chunk header: length=10, type=0x0003
+            0x0A, 0x00, 0x03, 0x00,
             // Opcode 0x0F: length=2, version=0, decoding map (4 blocks, all encoding 0x0e)
             0x02, 0x00, 0x0F, 0x00, 0xEE, 0xEE,
-            // Opcode 0x11: length=4, version=0, 4 solid blocks with pixel value 0xFF
-            0x04, 0x00, 0x11, 0x00, 0xFF, 0xFF, 0xFF, 0xFF
+            // Opcode 0x11: length=2, version=0, 2 solid blocks with pixel value 0xFF
+            0x02, 0x00, 0x11, 0x00, 0xFF, 0xFF
         };
 
         try {
             MVEVideoChunkDecoder decoder(16, 16); // 16x16 frame
             auto output = decoder.decode(test_chunk);
 
-            // Output frame as ASCII (for simplicity, use 'X' for pixel value 0xFF, '.' for others)
+            // Output frame as ASCII (use 'X' for pixel value 0xFF, '.' for others)
             std::cout << "Decoded frame (" << output.video_frame.width << "x" << output.video_frame.height << "):\n";
             for (uint16_t y = 0; y < output.video_frame.height; ++y) {
                 for (uint16_t x = 0; x < output.video_frame.width; ++x) {
@@ -89,7 +126,7 @@ int main(int argc, char* argv[]) {
                 std::cout << '\n';
             }
         } catch (const std::exception& e) {
-            std::cerr << "Error: " << e.what() << std::endl;
+            std::cerr << "Error decoding test chunk: " << e.what() << std::endl;
             return 1;
         }
         return 0;
@@ -105,7 +142,7 @@ int main(int argc, char* argv[]) {
     // Read and validate header, get dimensions
     uint16_t width = 0, height = 0;
     if (!read_mve_header(file, width, height)) {
-        std::cerr << "Invalid MVE file or no video init chunk found" << std::endl;
+        file.close();
         return 1;
     }
     std::cout << "Video dimensions: " << width << "x" << height << std::endl;
@@ -115,10 +152,14 @@ int main(int argc, char* argv[]) {
     int frame_count = 0;
 
     // Process chunks
-    while (file) {
+    while (file && !file.eof()) {
         std::vector<uint8_t> chunk_header(4);
         file.read(reinterpret_cast<char*>(chunk_header.data()), 4);
-        if (file.gcount() != 4) break;
+        if (file.gcount() != 4) {
+            if (file.eof()) break;
+            std::cerr << "Error: Failed to read chunk header, got " << file.gcount() << " bytes" << std::endl;
+            break;
+        }
 
         uint16_t chunk_len = read_word(chunk_header, 0);
         uint16_t chunk_type = read_word(chunk_header, 2);
@@ -126,7 +167,7 @@ int main(int argc, char* argv[]) {
             std::vector<uint8_t> chunk_data(chunk_len);
             file.read(reinterpret_cast<char*>(chunk_data.data()), chunk_len);
             if (file.gcount() != chunk_len) {
-                std::cerr << "Incomplete chunk data" << std::endl;
+                std::cerr << "Error: Failed to read chunk data, expected " << chunk_len << ", got " << file.gcount() << " bytes" << std::endl;
                 break;
             }
 
@@ -147,7 +188,11 @@ int main(int argc, char* argv[]) {
                 break;
             }
         } else {
-            file.seekg(chunk_len, std::ios::cur); // Skip non-video chunks
+            file.seekg(chunk_len, std::ios::cur);
+            if (file.fail()) {
+                std::cerr << "Error: Failed to seek past chunk of length " << chunk_len << std::endl;
+                break;
+            }
         }
     }
 

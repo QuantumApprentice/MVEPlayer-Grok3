@@ -1,6 +1,7 @@
 #include "MVEVideoChunkDecoder.h"
 #include <stdexcept>
 #include <cstring>
+#include <iostream>
 
 MVEVideoChunkDecoder::MVEVideoChunkDecoder(uint16_t width, uint16_t height)
     : current_frame{std::vector<uint8_t>(width * height), width, height},
@@ -17,7 +18,7 @@ MVEVideoChunkDecoder::Output MVEVideoChunkDecoder::decode(const std::vector<uint
     size_t offset = 0;
     while (offset < chunk_data.size()) {
         if (offset + 4 > chunk_data.size()) {
-            throw std::runtime_error("Incomplete opcode header");
+            throw std::runtime_error("Incomplete opcode header at offset " + std::to_string(offset));
         }
 
         uint16_t opcode_len = read_word(chunk_data, offset);
@@ -26,7 +27,7 @@ MVEVideoChunkDecoder::Output MVEVideoChunkDecoder::decode(const std::vector<uint
         offset += 4;
 
         if (offset + opcode_len > chunk_data.size()) {
-            throw std::runtime_error("Opcode data exceeds chunk size");
+            throw std::runtime_error("Opcode data exceeds chunk size at offset " + std::to_string(offset) + ", opcode type 0x" + std::to_string(opcode_type));
         }
 
         switch (opcode_type) {
@@ -37,7 +38,7 @@ MVEVideoChunkDecoder::Output MVEVideoChunkDecoder::decode(const std::vector<uint
                 output.audio_enabled = true; // Assume start
                 break;
             case 0x07: // Send Buffer to Display
-                handle_opcode_07(chunk_data, offset, opcode_len, output);
+                handle_opcode_07(chunk_data, offset, opcode_len, opcode_version, output);
                 break;
             case 0x08: // Audio Frame (data)
                 handle_opcode_08(chunk_data, offset, opcode_len, output);
@@ -53,6 +54,7 @@ MVEVideoChunkDecoder::Output MVEVideoChunkDecoder::decode(const std::vector<uint
                 break;
             case 0x13: // Unknown
                 // Skip 0x84 bytes (log for debugging)
+                std::cerr << "Skipping unknown opcode 0x13, length " << opcode_len << std::endl;
                 break;
             default:
                 throw std::runtime_error("Unknown opcode: " + std::to_string(opcode_type));
@@ -77,15 +79,20 @@ void MVEVideoChunkDecoder::handle_opcode_02(const std::vector<uint8_t>& data, si
     output.timer_rate = timer_rate * timer_subdivision; // Microseconds per frame
 }
 
-void MVEVideoChunkDecoder::handle_opcode_07(const std::vector<uint8_t>& data, size_t offset, uint16_t len, Output& output) {
-    if (len < 4) throw std::runtime_error("Invalid palette opcode length");
+void MVEVideoChunkDecoder::handle_opcode_07(const std::vector<uint8_t>& data, size_t offset, uint16_t len, uint8_t version, Output& output) {
+    size_t min_len = (version == 0) ? 4 : 6; // Version 0: 4 bytes, Version 1: 6 bytes
+    if (len < min_len) {
+        throw std::runtime_error("Invalid palette opcode length, expected at least " + std::to_string(min_len) + ", got " + std::to_string(len));
+    }
     uint16_t pal_start = read_word(data, offset);
     uint16_t pal_count = read_word(data, offset + 2);
-    if (offset + 4 + pal_count * 3 > data.size()) {
-        throw std::runtime_error("Invalid palette data length");
+    size_t data_offset = (version == 0) ? 4 : 6; // Skip extra 2 bytes for version 1
+    if (offset + data_offset + pal_count * 3 > data.size()) {
+        std::cerr << "Palette opcode error: start=" << pal_start << ", count=" << pal_count << ", version=" << static_cast<int>(version) << std::endl;
+        throw std::runtime_error("Invalid palette data length, expected " + std::to_string(pal_count * 3) + " bytes, available " + std::to_string(data.size() - offset - data_offset));
     }
     for (uint16_t i = 0; i < pal_count * 3; ++i) {
-        palette[pal_start * 3 + i] = data[offset + 4 + i];
+        palette[pal_start * 3 + i] = data[offset + data_offset + i];
     }
 }
 

@@ -123,8 +123,6 @@ int main(int argc, char* argv[]) {
         // Hardcoded test chunk (type 0x0003) for a 16x16 frame
         // Contains opcode 0x0F (decoding map) and 0x11 (video data, encoding 0x0e)
         std::vector<uint8_t> test_chunk = {
-            // Chunk header: length=10, type=0x0003
-            0x0A, 0x00, 0x03, 0x00,
             // Opcode 0x0F: length=2, version=0, decoding map (4 blocks, all encoding 0x0e)
             0x02, 0x00, 0x0F, 0x00, 0xEE, 0xEE,
             // Opcode 0x11: length=2, version=0, 2 solid blocks with pixel value 0xFF

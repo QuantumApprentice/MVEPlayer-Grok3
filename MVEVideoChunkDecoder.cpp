@@ -24,18 +24,13 @@ MVEVideoChunkDecoder::Output MVEVideoChunkDecoder::decode(const std::vector<uint
     std::cerr << std::dec << std::endl;
 
     size_t offset = 0;
-    while (offset < chunk_data.size()) {
-        if (offset + 4 > chunk_data.size()) {
-            std::cerr << "Warning: Incomplete opcode header at offset " << offset << ", skipping" << std::endl;
-            break;
-        }
-
+    while (offset + 4 <= chunk_data.size()) {
         uint16_t opcode_len = read_word(chunk_data, offset);
         uint8_t opcode_type = chunk_data[offset + 2];
         uint8_t opcode_version = chunk_data[offset + 3];
         std::cerr << "Processing opcode 0x" << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(opcode_type) << ", version " << static_cast<int>(opcode_version) << ", length " << std::dec << opcode_len << " at offset " << offset << std::endl;
 
-        if (offset + opcode_len > chunk_data.size()) {
+        if (offset + 4 + opcode_len > chunk_data.size()) {
             std::cerr << "Warning: Opcode data exceeds chunk size at offset " << offset << ", opcode type 0x" << std::hex << static_cast<int>(opcode_type) << ", skipping" << std::dec << std::endl;
             break;
         }
@@ -83,6 +78,9 @@ MVEVideoChunkDecoder::Output MVEVideoChunkDecoder::decode(const std::vector<uint
 }
 
 uint16_t MVEVideoChunkDecoder::read_word(const std::vector<uint8_t>& data, size_t offset) {
+    if (offset + 1 >= data.size()) {
+        throw std::runtime_error("Invalid offset for reading word at offset " + std::to_string(offset));
+    }
     return static_cast<uint16_t>(data[offset]) | (static_cast<uint16_t>(data[offset + 1]) << 8);
 }
 
@@ -147,7 +145,6 @@ void MVEVideoChunkDecoder::handle_opcode_08(const std::vector<uint8_t>& data, si
             }
         }
     } else {
-        // Uncompressed: copy directly (assuming 16-bit samples)
         if (offset + 6 + stream_len * 2 > data.size()) {
             std::cerr << "Warning: Invalid uncompressed audio data length, expected " << stream_len * 2 << " bytes, available " << (data.size() - offset - 6) << ", skipping" << std::endl;
             return;
@@ -169,6 +166,10 @@ void MVEVideoChunkDecoder::handle_opcode_09(const std::vector<uint8_t>& data, si
 }
 
 void MVEVideoChunkDecoder::handle_opcode_0F(const std::vector<uint8_t>& data, size_t offset, uint16_t len) {
+    if (offset + len > data.size()) {
+        std::cerr << "Warning: Invalid decoding map length, expected " << len << ", available " << (data.size() - offset) << ", skipping" << std::endl;
+        return;
+    }
     decoding_map.assign(data.begin() + offset, data.begin() + offset + len);
 }
 
@@ -244,7 +245,7 @@ void MVEVideoChunkDecoder::decode_block(uint16_t x, uint16_t y, uint8_t encoding
                 std::cerr << "Warning: Invalid data offset for encoding 0xc, expected 16, available " << (data.size() - data_idx) << ", stopping" << std::endl;
                 return;
             }
-            copy_raw_block(x, y, data, data_idx, 16, 2, 2);
+            физирав_block(x, y, data, data_idx, 16, 2, 2);
             data_idx += 16;
             break;
         case 0xd: // Raw 4x4 blocks
@@ -450,6 +451,43 @@ void MVEVideoChunkDecoder::decode_block_08(uint16_t x, uint16_t y, const std::ve
                         new_frame.pixels[(y + dy) * new_frame.width + (x + dx)] = pixel;
                     }
                 }
+            }
+        }
+    }
+}
+
+void MVEVideoChunkDecoder::copy_raw_block(uint16_t x, uint16_t y, const std::vector<uint8_t>& data, size_t data_idx, size_t count, uint16_t block_width, uint16_t block_height) {
+    for (uint16_t dy = 0; dy < 8; dy += block_height) {
+        for (uint16_t dx = 0; dx < 8; dx += block_width) {
+            if (data_idx + (dy / block_height) * (8 / block_width) + (dx / block_width) < data.size()) {
+                uint8_t pixel = data[data_idx + (dy / block_height) * (8 / block_width) + (dx / block_width)];
+                for (uint16_t dy2 = 0; dy2 < block_height; ++dy2) {
+                    for (uint16_t dx2 = 0; dx2 < block_width; ++dx2) {
+                        if (x + dx + dx2 < new_frame.width && y + dy + dy2 < new_frame.height) {
+                            new_frame.pixels[(y + dy + dy2) * new_frame.width + (x + dx + dx2)] = pixel;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+void MVEVideoChunkDecoder::fill_block(uint16_t x, uint16_t y, uint8_t pixel) {
+    for (uint16_t dy = 0; dy < 8; ++dy) {
+        for (uint16_t dx = 0; dx < 8; ++dx) {
+            if (x + dx < new_frame.width && y + dy < new_frame.height) {
+                new_frame.pixels[(y + dy) * new_frame.width + (x + dx)] = pixel;
+            }
+        }
+    }
+}
+
+void MVEVideoChunkDecoder::fill_dithered_block(uint16_t x, uint16_t y, uint8_t p0, uint8_t p1) {
+    for (uint16_t dy = 0; dy < 8; ++dy) {
+        for (uint16_t dx = 0; dx < 8; ++dx) {
+            if (x + dx < new_frame.width && y + dy < new_frame.height) {
+                new_frame.pixels[(y + dy) * new_frame.width + (x + dx)] = ((dx + dy) % 2) ? p1 : p0;
             }
         }
     }

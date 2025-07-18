@@ -3,7 +3,7 @@
 #include <iostream>
 #include <vector>
 #include <stdexcept>
-#include <string>
+#include <iomanip>
 
 // Function to read a word (16-bit, little-endian)
 uint16_t read_word(const std::vector<uint8_t>& data, size_t offset) {
@@ -15,29 +15,48 @@ uint16_t read_word(const std::vector<uint8_t>& data, size_t offset) {
 
 // Function to validate MVE header and extract dimensions
 bool read_mve_header(std::ifstream& file, uint16_t& width, uint16_t& height) {
+    // Expected header: "Interplay MVE File\x1A\0"
+    const uint8_t expected_header[20] = {
+        0x49, 0x6E, 0x74, 0x65, 0x72, 0x70, 0x6C, 0x61,
+        0x79, 0x20, 0x4D, 0x56, 0x45, 0x20, 0x46, 0x69,
+        0x6C, 0x65, 0x1A, 0x00
+    };
+
     // Read header (20 bytes)
-    char header[20];
-    file.read(header, 20);
+    std::vector<uint8_t> header(20);
+    file.read(reinterpret_cast<char*>(header.data()), 20);
     if (file.gcount() != 20) {
         std::cerr << "Error: Failed to read 20-byte header, got " << file.gcount() << " bytes" << std::endl;
         return false;
     }
-    if (std::string(header, 20) != "Interplay MVE File\x1A\0") {
-        std::cerr << "Error: Invalid header, expected 'Interplay MVE File\\x1A\\0'" << std::endl;
+
+    // Byte-by-byte comparison
+    bool header_valid = true;
+    for (size_t i = 0; i < 20; ++i) {
+        if (header[i] != expected_header[i]) {
+            header_valid = false;
+            break;
+        }
+    }
+    if (!header_valid) {
+        std::cerr << "Error: Invalid header, expected 'Interplay MVE File\\x1A\\0', got: ";
+        for (uint8_t byte : header) {
+            std::cerr << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(byte) << " ";
+        }
+        std::cerr << std::dec << std::endl;
         return false;
     }
 
-    // Read 6-byte parameters (relaxed check)
+    // Read 6-byte parameters (log for debugging, no strict check)
     std::vector<uint8_t> params(6);
     file.read(reinterpret_cast<char*>(params.data()), 6);
     if (file.gcount() != 6) {
         std::cerr << "Error: Failed to read 6-byte parameters, got " << file.gcount() << " bytes" << std::endl;
         return false;
     }
-    // Log parameters for debugging
     std::cerr << "Header parameters: ";
     for (uint8_t byte : params) {
-        std::cerr << std::hex << static_cast<int>(byte) << " ";
+        std::cerr << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(byte) << " ";
     }
     std::cerr << std::dec << std::endl;
 
@@ -56,7 +75,7 @@ bool read_mve_header(std::ifstream& file, uint16_t& width, uint16_t& height) {
 
         uint16_t chunk_len = read_word(chunk_header, 0);
         uint16_t chunk_type = read_word(chunk_header, 2);
-        std::cerr << "Found chunk type 0x" << std::hex << chunk_type << ", length " << std::dec << chunk_len << std::endl;
+        std::cerr << "Found chunk type 0x" << std::hex << std::setw(4) << std::setfill('0') << chunk_type << ", length " << std::dec << chunk_len << std::endl;
 
         if (chunk_type == 0x0002) {
             std::vector<uint8_t> chunk_data(chunk_len);
@@ -72,7 +91,7 @@ bool read_mve_header(std::ifstream& file, uint16_t& width, uint16_t& height) {
                 uint16_t opcode_len = read_word(chunk_data, offset);
                 uint8_t opcode_type = chunk_data[offset + 2];
                 uint8_t opcode_version = chunk_data[offset + 3];
-                std::cerr << "Opcode 0x" << std::hex << static_cast<int>(opcode_type) << ", version " << static_cast<int>(opcode_version) << ", length " << std::dec << opcode_len << std::endl;
+                std::cerr << "Opcode 0x" << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(opcode_type) << ", version " << static_cast<int>(opcode_version) << ", length " << std::dec << opcode_len << std::endl;
 
                 if (opcode_type == 0x05 && opcode_version <= 2 && offset + 4 + 4 <= chunk_data.size()) {
                     width = read_word(chunk_data, offset + 4);
@@ -85,7 +104,6 @@ bool read_mve_header(std::ifstream& file, uint16_t& width, uint16_t& height) {
             std::cerr << "Error: No opcode 0x05 found in video init chunk" << std::endl;
             return false;
         } else {
-            // Skip non-video-init chunk
             file.seekg(chunk_len, std::ios::cur);
             if (file.fail()) {
                 std::cerr << "Error: Failed to seek past chunk of length " << chunk_len << std::endl;
@@ -176,7 +194,7 @@ int main(int argc, char* argv[]) {
                 // Output frame (simplified: print dimensions and first few pixels)
                 std::cout << "Frame " << frame_count++ << ": ";
                 for (size_t i = 0; i < std::min<size_t>(10, output.video_frame.pixels.size()); ++i) {
-                    std::cout << std::hex << static_cast<int>(output.video_frame.pixels[i]) << " ";
+                    std::cout << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(output.video_frame.pixels[i]) << " ";
                 }
                 std::cout << "... (total " << output.video_frame.pixels.size() << " pixels)\n";
                 std::cout << std::dec;

@@ -102,17 +102,27 @@ void MVEVideoChunkDecoder::handle_opcode_07(const std::vector<uint8_t>& data, si
     }
     uint16_t pal_start = read_word(data, offset);
     uint16_t pal_count = read_word(data, offset + 2);
+    size_t data_offset = (version == 0) ? 4 : 6;
+    if (version == 1 && len >= 6) {
+        uint16_t unknown = read_word(data, offset + 4);
+        std::cerr << "Palette opcode version 1, unknown field: 0x" << std::hex << std::setw(4) << std::setfill('0') << unknown << std::dec << std::endl;
+    }
     if (pal_count > 256 || pal_start + pal_count > 256) {
         std::cerr << "Warning: Invalid palette parameters, start=" << pal_start << ", count=" << pal_count << ", version=" << static_cast<int>(version) << ", skipping" << std::endl;
         return;
     }
-    size_t data_offset = (version == 0) ? 4 : 6; // Skip extra 2 bytes for version 1
-    if (offset + data_offset + pal_count * 3 > data.size()) {
-        std::cerr << "Warning: Invalid palette data length, start=" << pal_start << ", count=" << pal_count << ", version=" << static_cast<int>(version) << ", expected " << pal_count * 3 << " bytes, available " << (data.size() - offset - data_offset) << ", skipping" << std::endl;
-        return;
+    size_t available_bytes = data.size() - offset - data_offset;
+    size_t expected_bytes = pal_count * 3;
+    if (available_bytes < expected_bytes) {
+        // Use as many bytes as available
+        pal_count = static_cast<uint16_t>(available_bytes / 3);
+        expected_bytes = pal_count * 3;
+        std::cerr << "Warning: Truncating palette update, start=" << pal_start << ", count=" << pal_count << ", version=" << static_cast<int>(version) << ", using " << expected_bytes << " bytes" << std::endl;
     }
-    for (uint16_t i = 0; i < pal_count * 3; ++i) {
-        palette[pal_start * 3 + i] = data[offset + data_offset + i];
+    if (pal_count > 0) {
+        for (uint16_t i = 0; i < pal_count * 3; ++i) {
+            palette[pal_start * 3 + i] = data[offset + data_offset + i];
+        }
     }
 }
 
@@ -393,7 +403,7 @@ void MVEVideoChunkDecoder::decode_block_07(uint16_t x, uint16_t y, const std::ve
     }
 }
 
-void MVEVideoChunkDecoder::decode_block_08(uint16_t x, uint16_t y, the std::vector<uint8_t>& data, size_t& data_idx) {
+void MVEVideoChunkDecoder::decode_block_08(uint16_t x, uint16_t y, const std::vector<uint8_t>& data, size_t& data_idx) {
     if (data_idx + 2 > data.size()) {
         std::cerr << "Warning: Invalid data offset for encoding 0x8, stopping" << std::endl;
         return;

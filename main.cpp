@@ -120,13 +120,12 @@ int main(int argc, char* argv[]) {
         std::cerr << "Usage: " << argv[0] << " <mve_file>" << std::endl;
         std::cout << "No file provided, using test chunk" << std::endl;
 
-        // Hardcoded test chunk (type 0x0003) for a 16x16 frame
-        // Contains opcode 0x0F (decoding map) and 0x11 (video data, encoding 0x0e)
+        // Hardcoded test chunk for a 16x16 frame (4 blocks)
         std::vector<uint8_t> test_chunk = {
             // Opcode 0x0F: length=2, version=0, decoding map (4 blocks, all encoding 0x0e)
             0x02, 0x00, 0x0F, 0x00, 0xEE, 0xEE,
-            // Opcode 0x11: length=2, version=0, 2 solid blocks with pixel value 0xFF
-            0x02, 0x00, 0x11, 0x00, 0xFF, 0xFF
+            // Opcode 0x11: length=4, version=0, 4 solid blocks with pixel value 0xFF
+            0x04, 0x00, 0x11, 0x00, 0xFF, 0xFF, 0xFF, 0xFF
         };
 
         try {

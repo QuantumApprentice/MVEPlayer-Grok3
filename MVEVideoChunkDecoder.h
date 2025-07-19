@@ -75,6 +75,8 @@
         void copy_block_offset(uint16_t x, uint16_t y, int8_t dx, int8_t dy, const Frame& src);
         void decode_block_07(uint16_t x, uint16_t y, const std::vector<uint8_t>& data, size_t& data_idx);
         void decode_block_08(uint16_t x, uint16_t y, const std::vector<uint8_t>& data, size_t& data_idx);
+        void decode_block_09(uint16_t x, uint16_t y, const std::vector<uint8_t>& data, size_t& data_idx);
+        void decode_block_0A(uint16_t x, uint16_t y, const std::vector<uint8_t>& data, size_t& data_idx);
         void copy_raw_block(uint16_t x, uint16_t y, const std::vector<uint8_t>& data, size_t data_idx, size_t count, uint16_t block_width, uint16_t block_height);
         void fill_block(uint16_t x, uint16_t y, uint8_t pixel);
         void fill_dithered_block(uint16_t x, uint16_t y, uint8_t p0, uint8_t p1);

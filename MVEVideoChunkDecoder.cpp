@@ -102,9 +102,13 @@ void MVEVideoChunkDecoder::handle_opcode_07(const std::vector<uint8_t>& data, si
     }
     uint16_t pal_start = read_word(data, offset);
     uint16_t pal_count = read_word(data, offset + 2);
+    if (pal_count > 256 || pal_start + pal_count > 256) {
+        std::cerr << "Warning: Invalid palette parameters, start=" << pal_start << ", count=" << pal_count << ", version=" << static_cast<int>(version) << ", skipping" << std::endl;
+        return;
+    }
     size_t data_offset = (version == 0) ? 4 : 6; // Skip extra 2 bytes for version 1
     if (offset + data_offset + pal_count * 3 > data.size()) {
-        std::cerr << "Palette opcode error: start=" << pal_start << ", count=" << pal_count << ", version=" << static_cast<int>(version) << ", expected " << pal_count * 3 << " bytes, available " << (data.size() - offset - data_offset) << std::endl;
+        std::cerr << "Warning: Invalid palette data length, start=" << pal_start << ", count=" << pal_count << ", version=" << static_cast<int>(version) << ", expected " << pal_count * 3 << " bytes, available " << (data.size() - offset - data_offset) << ", skipping" << std::endl;
         return;
     }
     for (uint16_t i = 0; i < pal_count * 3; ++i) {
@@ -178,8 +182,8 @@ void MVEVideoChunkDecoder::handle_opcode_11(const std::vector<uint8_t>& data, si
     size_t data_idx = offset;
     for (uint16_t y = 0; y < new_frame.height; y += 8) {
         for (uint16_t x = 0; x < new_frame.width; x += 8) {
-            if (map_idx >= decoding_map.size()) {
-                std::cerr << "Warning: Decoding map too short, needed " << map_idx + 1 << ", available " << decoding_map.size() << ", stopping video decode" << std::endl;
+            if (map_idx >= decoding_map.size() * 2) {
+                std::cerr << "Warning: Decoding map too short, needed " << map_idx + 1 << ", available " << decoding_map.size() * 2 << ", stopping video decode" << std::endl;
                 return;
             }
             uint8_t encoding = (decoding_map[map_idx / 2] >> (4 * (map_idx % 2))) & 0x0F;
@@ -226,12 +230,21 @@ void MVEVideoChunkDecoder::decode_block(uint16_t x, uint16_t y, uint8_t encoding
             decode_block_05(x, y, data[data_idx], data[data_idx + 1]);
             data_idx += 2;
             break;
+        case 0x6: // Unsupported encoding (seen in IPLOGO.MVE)
+            std::cerr << "Warning: Unsupported encoding 0x6, stopping" << std::endl;
+            return;
         case 0x7: // Patterned block (2 pixels)
             decode_block_07(x, y, data, data_idx);
             break;
         case 0x8: // Patterned block (4 quadrants)
             decode_block_08(x, y, data, data_idx);
             break;
+        case 0x9: // Unsupported encoding (seen in IPLOGO.MVE)
+            std::cerr << "Warning: Unsupported encoding 0x9, stopping" << std::endl;
+            return;
+        case 0xa: // Unsupported encoding (seen in IPLOGO.MVE)
+            std::cerr << "Warning: Unsupported encoding 0xa, stopping" << std::endl;
+            return;
         case 0xb: // Raw 8x8 pixels
             if (data_idx + 64 > data.size()) {
                 std::cerr << "Warning: Invalid data offset for encoding 0xb, expected 64, available " << (data.size() - data_idx) << ", stopping" << std::endl;
@@ -380,7 +393,7 @@ void MVEVideoChunkDecoder::decode_block_07(uint16_t x, uint16_t y, const std::ve
     }
 }
 
-void MVEVideoChunkDecoder::decode_block_08(uint16_t x, uint16_t y, const std::vector<uint8_t>& data, size_t& data_idx) {
+void MVEVideoChunkDecoder::decode_block_08(uint16_t x, uint16_t y, the std::vector<uint8_t>& data, size_t& data_idx) {
     if (data_idx + 2 > data.size()) {
         std::cerr << "Warning: Invalid data offset for encoding 0x8, stopping" << std::endl;
         return;
